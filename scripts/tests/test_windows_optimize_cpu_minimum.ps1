@@ -17,44 +17,56 @@ if ($defs.Count -ne 2) { Write-Host 'The two CPU functions were not found.'; exi
 foreach ($d in $defs) { . ([scriptblock]::Create($d.Extent.Text)) }
 
 $HP = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+$allCalls = New-Object System.Collections.ArrayList
 function Reset-Machine([string]$Scheme, [int]$Ac, [int]$Dc, $ReportAfterSet = $null) {
     $script:scheme = $Scheme; $script:ac = $Ac; $script:dc = $Dc; $script:reportAfterSet = $ReportAfterSet
     $script:calls = New-Object System.Collections.ArrayList
 }
 function Get-ActiveScheme { $script:scheme }
 function Invoke-PowerCfg {
-    [void]$script:calls.Add(($args -join ' '))
+    $line = $args -join ' '
+    [void]$script:calls.Add($line); [void]$script:allCalls.Add($line)
     switch ($args[0]) {
         '/query' { return @('Power Setting GUID: 893dee8e-2bef-41e0-89c6-b55d0929964c  (Minimum processor state)',
                             ('    Current AC Power Setting Index: 0x{0:x8}' -f $script:ac),
                             ('    Current DC Power Setting Index: 0x{0:x8}' -f $script:dc)) }
         '/setacvalueindex' { $script:ac = if ($null -ne $script:reportAfterSet) { [int]$script:reportAfterSet } else { [int]$args[4] }; return }
         '/setactive' { return }
-        default { throw "unexpected powercfg call: $($args -join ' ')" }
+        default { throw "unexpected powercfg call: $line" }
     }
 }
 $results = @()
-function Check([string]$Name, [bool]$Pass, [string]$Detail) { $script:results += [pscustomobject]@{ Case = $Name; Pass = $Pass; Detail = $Detail } }
-function Set-Calls { @($script:calls | Where-Object { $_ -like '/set*' }) }
+function Check([string]$Name, [bool]$Pass) { $script:results += [pscustomobject]@{ Case = $Name; Pass = $Pass } }
+function Writes { @($script:calls | Where-Object { $_ -like '/set*' }) }
+function Run-Step { Set-IdleProcessorMinimum 6>&1 | Out-String }
+$expectedSet = "/setacvalueindex $HP SUB_PROCESSOR PROCTHROTTLEMIN 1"
 
-Reset-Machine $HP 100 5
-$out = Set-IdleProcessorMinimum 6>&1 | Out-String
-$sets = @($script:calls | Where-Object { $_ -like '/setacvalueindex*' })
-Check 'High performance, AC 100 -> AC 1, DC 5 kept' (($sets.Count -eq 1) -and ($sets[0] -eq "/setacvalueindex $HP SUB_PROCESSOR PROCTHROTTLEMIN 1") -and ($script:ac -eq 1) -and ($script:dc -eq 5) -and ($out -match 'AC processor minimum is 1%')) ($script:calls -join ' ; ')
-Check 'no DC value and no maximum touched' (-not ($script:calls | Where-Object { $_ -match 'setdcvalueindex|PROCTHROTTLEMAX' })) ''
+Reset-Machine $HP 100 5; $out = Run-Step
+Check 'AC 100 -> 1, DC 5 kept' (((Writes)[0] -eq $expectedSet) -and ($script:ac -eq 1) -and ($script:dc -eq 5) -and ($out -match 'minimum is 1% \(was 100%\)'))
+
+Reset-Machine $HP 5 5; $out = Run-Step
+Check 'AC 5 (previous version) -> 1' (((Writes)[0] -eq $expectedSet) -and ($script:ac -eq 1) -and ($out -match 'minimum is 1% \(was 5%\)'))
+
+Reset-Machine $HP 1 5; $out = Run-Step
+Check 'AC 1 -> no write (idempotent)' (((Writes).Count -eq 0) -and ($script:ac -eq 1) -and ($out -match 'already 1%'))
+
+Reset-Machine '381b4222-f694-41f0-9685-ff5bb260df2e' 100 5; $out = Run-Step
+Check 'other active plan -> no write' (((Writes).Count -eq 0) -and ($out -match 'not High performance'))
+
+Reset-Machine $HP 0 5; $out = Run-Step
+Check 'AC 0 -> not raised, reported separately' (((Writes).Count -eq 0) -and ($script:ac -eq 0) -and ($out -match 'below the 1% target; not raised'))
 
 Reset-Machine $HP 100 5 5
 $threw = $false
 try { Set-IdleProcessorMinimum 6>&1 | Out-Null } catch { $threw = $_.Exception.Message -match 'could not be verified' }
-Check 'readback 5 after setting 1 -> failure, not success' $threw ''
+Check 'readback 5 after setting 1 -> failure, not success' $threw
 
-Reset-Machine '381b4222-f694-41f0-9685-ff5bb260df2e' 100 5
-$out = Set-IdleProcessorMinimum 6>&1 | Out-String
-Check 'other active plan -> SKIP, nothing set' (((Set-Calls).Count -eq 0) -and ($out -match 'not High performance')) ''
+Reset-Machine $HP 101 5
+$threw = $false
+try { Set-IdleProcessorMinimum 6>&1 | Out-Null } catch { $threw = $_.Exception.Message -match 'Unexpected AC processor minimum' }
+Check 'invalid AC 101 -> error, no write' ($threw -and ((Writes).Count -eq 0))
 
-Reset-Machine $HP 5 5
-$out = Set-IdleProcessorMinimum 6>&1 | Out-String
-Check 'existing non-default AC 5 -> SKIP, unchanged' (((Set-Calls).Count -eq 0) -and ($script:ac -eq 5) -and ($out -match 'Existing AC processor minimum: 5%')) ''
+Check 'no DC value and no maximum touched in any case' (-not ($allCalls | Where-Object { $_ -match 'setdcvalueindex|PROCTHROTTLEMAX' }))
 
 $results | Format-Table Case, Pass -AutoSize | Out-String -Width 200 | Write-Host
 $pass = @($results | Where-Object { -not $_.Pass }).Count -eq 0

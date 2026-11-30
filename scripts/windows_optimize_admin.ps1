@@ -73,8 +73,14 @@ function Set-IdleProcessorMinimum {
         return
     }
     $minimum = Get-AcProcessorMinimum $highPerformance
-    if ($minimum -ne 100) {
-        Write-Host "[SKIP] Existing AC processor minimum: $minimum%."
+    if ($minimum -lt 0 -or $minimum -gt 100) { throw "Unexpected AC processor minimum: $minimum." }
+    if ($minimum -eq $targetMinimum) {
+        Write-Host "[OK] High performance: AC processor minimum is already $targetMinimum%." -ForegroundColor Green
+        return
+    }
+    if ($minimum -lt $targetMinimum) {
+        # This step only lowers the minimum: a lower value is left as it is and reported on its own line.
+        Write-Host "[SKIP] AC processor minimum is $minimum%, below the $targetMinimum% target; not raised."
         return
     }
     if ((Get-ActiveScheme) -ne $highPerformance) {
@@ -90,7 +96,7 @@ function Set-IdleProcessorMinimum {
     if ((Get-ActiveScheme) -ne $highPerformance -or (Get-AcProcessorMinimum $highPerformance) -ne $targetMinimum) {
         throw 'The active plan and its AC processor minimum could not be verified together.'
     }
-    Write-Host "[OK] High performance: AC processor minimum is $targetMinimum%." -ForegroundColor Green
+    Write-Host "[OK] High performance: AC processor minimum is $targetMinimum% (was $minimum%)." -ForegroundColor Green
 }
 
 $exitCode = 0
