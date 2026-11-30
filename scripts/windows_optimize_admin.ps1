@@ -66,6 +66,8 @@ function Get-AcProcessorMinimum([string]$Scheme) {
 
 function Set-IdleProcessorMinimum {
     $highPerformance = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+    # AC only (desktop without a battery, decision of 30.11.2026): DC values and the maximum stay untouched.
+    $targetMinimum = 1
     if ((Get-ActiveScheme) -ne $highPerformance) {
         Write-Host '[SKIP] The active scheme is not High performance.'
         return
@@ -79,16 +81,16 @@ function Set-IdleProcessorMinimum {
         Write-Host '[SKIP] Power scheme changed before the adjustment.'
         return
     }
-    Invoke-PowerCfg /setacvalueindex $highPerformance SUB_PROCESSOR PROCTHROTTLEMIN 5
+    Invoke-PowerCfg /setacvalueindex $highPerformance SUB_PROCESSOR PROCTHROTTLEMIN $targetMinimum
     if ((Get-ActiveScheme) -ne $highPerformance) {
         throw 'AC minimum saved to High performance. The active scheme changed before applying it.'
     }
     # Resolve SCHEME_CURRENT at invocation. Never switch back to the previous plan.
     Invoke-PowerCfg /setactive SCHEME_CURRENT
-    if ((Get-ActiveScheme) -ne $highPerformance -or (Get-AcProcessorMinimum $highPerformance) -ne 5) {
+    if ((Get-ActiveScheme) -ne $highPerformance -or (Get-AcProcessorMinimum $highPerformance) -ne $targetMinimum) {
         throw 'The active plan and its AC processor minimum could not be verified together.'
     }
-    Write-Host '[OK] High performance: AC processor minimum is 5%.' -ForegroundColor Green
+    Write-Host "[OK] High performance: AC processor minimum is $targetMinimum%." -ForegroundColor Green
 }
 
 $exitCode = 0
