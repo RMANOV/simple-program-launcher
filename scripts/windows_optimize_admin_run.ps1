@@ -68,13 +68,18 @@ exit `$code
 "@
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($inline))
     $argLine = "-NoLogo -NoProfile -EncodedCommand $encoded"
+    # Process.Start with ShellExecute keeps the Win32 error intact: a cancelled UAC prompt arrives as
+    # Win32Exception NativeErrorCode 1223 (ERROR_CANCELLED); Start-Process in PS 5.1 may wrap it away.
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $PowerShellExe
+    $psi.Arguments = $argLine
+    $psi.UseShellExecute = $true
+    if ($NoElevate) { $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden }
+    else { $psi.Verb = 'runas'; Write-Host 'Requesting administrator rights (UAC)...' -ForegroundColor Yellow }
     try {
-        if ($NoElevate) {
-            $p = Start-Process -FilePath $PowerShellExe -ArgumentList $argLine -PassThru -Wait -WindowStyle Hidden
-        } else {
-            Write-Host 'Requesting administrator rights (UAC)...' -ForegroundColor Yellow
-            $p = Start-Process -FilePath $PowerShellExe -ArgumentList $argLine -Verb RunAs -PassThru -Wait
-        }
+        $p = [System.Diagnostics.Process]::Start($psi)
+        if ($null -eq $p) { throw 'Process.Start returned no process.' }
+        $p.WaitForExit()
         $elevatedRan = $true
         $code = $p.ExitCode
         if ($null -eq $code) { Write-Log '[wrapper] elevated process exit code unavailable'; $code = 92 }
