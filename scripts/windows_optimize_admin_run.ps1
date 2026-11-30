@@ -12,6 +12,8 @@
 #   Status Stopped, StartType Disabled and HKLM\SYSTEM\CurrentControlSet\Services\WSearch\Start = 4;
 #   2 skipped by the optimizer (pending Windows Update); 3 exit 0 but the readback does not match;
 #   4 exit 0 but the readback could not be completed (success not proven);
+#   5 exit 0 but the elevated output was not captured (no [elevated] start line, or the logged
+#     [elevated] exit code differs from the real process exit code), so success is not proven;
 #   90 optimizer stopped before completion; 91 optimizer file missing; 92 no exit code;
 #   1223 UAC cancelled (nothing ran elevated); 1224 elevated PowerShell could not be started;
 #   any other value is the optimizer's own failure code.
@@ -38,6 +40,7 @@ Write-Log ('[wrapper] start {0:yyyy-MM-dd HH:mm:ss} user={1} computer={2} mode={
 Write-Log ('[wrapper] optimizer {0}' -f $Target)
 
 $code = $null
+$elevatedRan = $false
 if (-not (Test-Path -LiteralPath $Target -PathType Leaf)) {
     Write-Log '[wrapper] FAILED: optimizer file not found; nothing was started.'
     $code = 91
@@ -72,6 +75,7 @@ exit `$code
             Write-Host 'Requesting administrator rights (UAC)...' -ForegroundColor Yellow
             $p = Start-Process -FilePath $PowerShellExe -ArgumentList $argLine -Verb RunAs -PassThru -Wait
         }
+        $elevatedRan = $true
         $code = $p.ExitCode
         if ($null -eq $code) { Write-Log '[wrapper] elevated process exit code unavailable'; $code = 92 }
         else { Write-Log ('[wrapper] elevated process exit code {0}' -f $code) }
@@ -85,6 +89,20 @@ exit `$code
             Write-Log ('[wrapper] FAILED: the elevated PowerShell could not be started: {0}' -f $_.Exception.Message)
             $code = 1224
         }
+    }
+}
+
+$captureOk = $false
+if ($elevatedRan) {
+    $logText = Get-Content -LiteralPath $log -Raw -Encoding UTF8
+    $exitLines = [regex]::Matches($logText, '\[elevated\] exit code (-?\d+)')
+    $hasStart = $logText -match '\[elevated\] start '
+    $loggedCode = if ($exitLines.Count) { $exitLines[$exitLines.Count - 1].Groups[1].Value } else { 'none' }
+    if ($hasStart -and $exitLines.Count -and ([int]$loggedCode -eq [int]$code)) {
+        $captureOk = $true
+        Write-Log '[wrapper] elevated output captured; the logged exit code matches the real exit code'
+    } else {
+        Write-Log ('[wrapper] WARNING: elevated output not captured completely (start line={0}, logged exit code={1}, real exit code={2})' -f $hasStart, $loggedCode, $code)
     }
 }
 
@@ -122,7 +140,8 @@ Write-Log ('[confirm] utc={0} last_boot_utc={1} status={2} start_type={3} regist
 
 switch ($code) {
     0 {
-        if (-not $readbackOk) { $verdict = 'FAILED: exit code 0 but the readback could not be completed; success not proven'; $final = 4 }
+        if (-not $captureOk) { $verdict = 'FAILED: exit code 0 but the elevated output was not captured; success not proven'; $final = 5 }
+        elseif (-not $readbackOk) { $verdict = 'FAILED: exit code 0 but the readback could not be completed; success not proven'; $final = 4 }
         elseif ($status -eq 'Stopped' -and $startType -eq 'Disabled' -and $regStart -eq 4) { $verdict = 'OK: Windows Search is stopped and disabled (Start=4)'; $final = 0 }
         else { $verdict = ('FAILED: exit code 0 but readback is {0}/{1}/Start={2}' -f $status, $startType, $regStart); $final = 3 }
     }
