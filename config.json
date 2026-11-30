@@ -10,6 +10,7 @@
     {"name": "MS State Gate", "path": "D:\\OneDrive - Крестън БулМар ООД\\reports_generator\\scripts\\state_gate.bat", "icon": "🔍"},
     {"name": "Backup Mirror", "path": "D:\\OneDrive - Крестън БулМар ООД\\reports_generator\\backup_mirror.bat", "icon": "🔄"},
     {"name": "Disk Cleanup", "path": "D:\\OneDrive - Крестън БулМар ООД\\utilities\\launcher\\scripts\\disk_cleanup.bat", "icon": "🗑"},
+    {"name": "Windows оптимизация (админ)", "path": "D:\\OneDrive - Крестън БулМар ООД\\utilities\\launcher\\scripts\\windows_optimize_admin.cmd", "icon": "⚙"},
     {"name": "CLI High Boost", "path": "D:\\OneDrive - Крестън БулМар ООД\\utilities\\launcher\\scripts\\cli_high_boost.bat", "icon": "⚡"},
     {"name": "Task Tray", "path": "pythonw C:\\Users\\rmanov\\.claude\\mcp_servers\\sqlite_memory\\task_tray.py", "icon": "✓"},
     {"name": "─────────────", "path": "", "icon": " ", "separator": true},
