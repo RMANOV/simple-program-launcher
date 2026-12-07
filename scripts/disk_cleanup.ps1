@@ -250,6 +250,13 @@ $OneDriveExe = "$env:LOCALAPPDATA\Microsoft\OneDrive\OneDrive.exe"
 $OneDriveWasRunning = $false
 $ODLogExtensions = @('.odl', '.odlgz', '.aodl', '.etlgz', '.log', '.loggz')
 $ODProc = Get-Process OneDrive -EA SilentlyContinue | Select-Object -First 1
+# Catch-up hold (DAYOPS-CLAUDE-0712): while this file exists, a running OneDrive is not stopped and its logs stay.
+$ODHoldFile = Join-Path $env:USERPROFILE '_scheduled\onedrive-regime\HOLD_ONEDRIVE_CATCHUP.txt'
+$ODSkip = [bool]($ODProc -and (Test-Path -LiteralPath $ODHoldFile))
+if ($ODSkip) {
+    Add-Content $LogFile "OneDrive section skipped (catch-up hold): pid $($ODProc.Id) keeps running"
+    $ODProc = $null
+}
 if ($ODProc) {
     $OneDriveWasRunning = $true
     # Per-machine installs live in Program Files, not LOCALAPPDATA: restart exactly what was running
@@ -257,7 +264,7 @@ if ($ODProc) {
     Stop-Process -Name OneDrive -Force -EA SilentlyContinue
     Start-Sleep -Milliseconds 800
 }
-if (Test-Path $ODLogsPath) {
+if (-not $ODSkip -and (Test-Path $ODLogsPath)) {
     $before = (Get-ChildItem $ODLogsPath -Recurse -Force -File -EA SilentlyContinue | Measure-Object Length -Sum).Sum
     Get-ChildItem $ODLogsPath -Recurse -Force -File -EA SilentlyContinue |
         Where-Object { $ODLogExtensions -contains $_.Extension.ToLowerInvariant() } |
