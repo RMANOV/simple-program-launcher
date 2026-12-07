@@ -246,23 +246,27 @@ Write-Host "  VS Code caches: $VSCodeFreed MB freed" -ForegroundColor Cyan
 # 9. OneDrive logs (aggressive log cleanup, keeps settings/list sync)
 $ODLogsPath = "$env:LOCALAPPDATA\Microsoft\OneDrive\logs"
 $ODFreed = 0
-$OneDriveExe = "$env:LOCALAPPDATA\Microsoft\OneDrive\OneDrive.exe"
-$OneDriveWasRunning = $false
 $ODLogExtensions = @('.odl', '.odlgz', '.aodl', '.etlgz', '.log', '.loggz')
 $ODProc = Get-Process OneDrive -EA SilentlyContinue | Select-Object -First 1
 # Catch-up hold (DAYOPS-CLAUDE-0712): while this file exists, a running OneDrive is not stopped and its logs stay.
 $ODHoldFile = Join-Path $env:USERPROFILE '_scheduled\onedrive-regime\HOLD_ONEDRIVE_CATCHUP.txt'
-$ODSkip = [bool]($ODProc -and (Test-Path -LiteralPath $ODHoldFile))
+$ODHold = Test-Path -LiteralPath $ODHoldFile
+# Night/weekend regime (DAYOPS-CLAUDE-0712): without the hold, OneDrive runs only Mon-Fri 18:30-07:00 and all weekend.
+# A run inside the weekday working window stops it and does not restart it (the 19:15 backup starts it when it is not
+# running); any other run leaves a running OneDrive alone.
+$ODNow = Get-Date
+$ODWeekday = [int]$ODNow.DayOfWeek -ge 1 -and [int]$ODNow.DayOfWeek -le 5   # 0 = Sunday, 6 = Saturday; locale-independent
+$ODWorkWindow = $ODWeekday -and $ODNow.TimeOfDay -ge [TimeSpan]'07:00:00' -and $ODNow.TimeOfDay -lt [TimeSpan]'18:30:00'
+$ODSkip = [bool]($ODProc -and ($ODHold -or -not $ODWorkWindow))
 if ($ODSkip) {
-    Add-Content $LogFile "OneDrive section skipped (catch-up hold): pid $($ODProc.Id) keeps running"
+    if ($ODHold) { Add-Content $LogFile "OneDrive section skipped (catch-up hold): pid $($ODProc.Id) keeps running" }
+    else { Add-Content $LogFile "OneDrive section skipped (night/weekend regime): pid $($ODProc.Id) keeps running" }
     $ODProc = $null
 }
 if ($ODProc) {
-    $OneDriveWasRunning = $true
-    # Per-machine installs live in Program Files, not LOCALAPPDATA: restart exactly what was running
-    if ($ODProc.Path) { $OneDriveExe = $ODProc.Path }
     Stop-Process -Name OneDrive -Force -EA SilentlyContinue
     Start-Sleep -Milliseconds 800
+    Add-Content $LogFile "OneDrive stopped for the weekday working window (Mon-Fri 07:00-18:30): pid $($ODProc.Id), not restarted"
 }
 if (-not $ODSkip -and (Test-Path $ODLogsPath)) {
     $before = (Get-ChildItem $ODLogsPath -Recurse -Force -File -EA SilentlyContinue | Measure-Object Length -Sum).Sum
@@ -277,14 +281,6 @@ if (-not $ODSkip -and (Test-Path $ODLogsPath)) {
     $ODFreed = [int][math]::Round(($before - $after) / 1MB, 0)
     if ($ODFreed -lt 0) { $ODFreed = 0 }
     $TotalFreedMB += $ODFreed
-}
-if ($OneDriveWasRunning) {
-    if (Test-Path $OneDriveExe) {
-        Start-Process $OneDriveExe -ArgumentList '/background' -EA SilentlyContinue | Out-Null
-        Add-Content $LogFile "OneDrive restarted: $OneDriveExe"
-    } else {
-        Add-Content $LogFile "OneDrive NOT restarted: $OneDriveExe not found"
-    }
 }
 Add-Content $LogFile "Cleaned OneDrive logs: $ODFreed MB freed"
 Write-Host "  OneDrive logs: $ODFreed MB freed" -ForegroundColor Cyan
