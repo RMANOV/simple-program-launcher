@@ -21,3 +21,8 @@ Thumbs.db
 
 # Admin script receipts (per-run JSON, kept on disk, not in git)
 scripts/receipts/
+
+# Internal status console: local only, kept on disk, not in git
+scripts/razuznavach.*
+scripts/RAZUZNAVACH_*
+scripts/tests/test_razuznavach_*
